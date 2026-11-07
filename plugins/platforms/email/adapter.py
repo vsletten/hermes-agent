@@ -610,7 +610,10 @@ class EmailAdapter(BasePlatformAdapter):
             message = f"Not configured — missing {', '.join(missing)}. Set it via `hermes gateway setup` (env) or platforms.email in config.yaml."
             # Non-retryable: a blank-but-present env var used to drive an indefinite retry loop that leaked until OOM.
             return self._fail("[Email] %s", message, "email_missing_configuration", message, retryable=False)
-        if not self._probe_imap(is_reconnect) or not self._probe_smtp():
+        # Blocking imaplib/smtplib probes (30s socket timeouts each) run off the event loop: run on it,
+        # one stalled Gmail login/select starves the loop past the gateway's 30s liveness watchdog,
+        # which then kills the whole multi-profile gateway with exit 75.
+        if not await asyncio.to_thread(self._probe_imap, is_reconnect) or not await asyncio.to_thread(self._probe_smtp):
             return False
         if self._require_authenticated_sender and not self._authserv_id and self._address not in EmailAdapter._missing_pin_warned:
             EmailAdapter._missing_pin_warned.add(self._address)

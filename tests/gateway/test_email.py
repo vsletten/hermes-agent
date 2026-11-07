@@ -645,6 +645,44 @@ class TestConnectDisconnect(unittest.TestCase):
             if adapter._poll_task:
                 adapter._poll_task.cancel()
 
+    def test_connect_probes_do_not_block_event_loop(self):
+        """A stalled IMAP login must not starve the loop (gateway liveness watchdog kills at 30s)."""
+        import asyncio
+        import threading
+        import time
+        adapter = self._make_adapter()
+
+        login_entered = threading.Event()
+        mock_imap = MagicMock()
+        mock_imap.uid.return_value = ("OK", [b""])
+
+        def slow_login(*_args):
+            login_entered.set()
+            time.sleep(0.5)
+            return ("OK", [b""])
+
+        mock_imap.login.side_effect = slow_login
+
+        async def scenario():
+            ticks = 0
+            connect_task = asyncio.create_task(adapter.connect())
+            while not connect_task.done():
+                await asyncio.sleep(0.02)
+                if login_entered.is_set():
+                    ticks += 1
+            return await connect_task, ticks
+
+        with patch("imaplib.IMAP4_SSL", return_value=mock_imap), \
+             patch("smtplib.SMTP", return_value=MagicMock()):
+            result, ticks = asyncio.run(scenario())
+
+        self.assertTrue(result)
+        # With the probe on the loop thread the loop gets no turns during the 0.5s login.
+        self.assertGreater(ticks, 5)
+        adapter._running = False
+        if adapter._poll_task:
+            adapter._poll_task.cancel()
+
 
 class TestFetchNewMessages(unittest.TestCase):
     """Test IMAP message fetching logic."""
