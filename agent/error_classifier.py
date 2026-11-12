@@ -1304,8 +1304,9 @@ def _classify_400(c: _Ctx) -> Verdict:
             or is_reasoning_level_rejection(msg)):
         return _V_REASONING_MANDATORY
     # 400 blaming a field this route never sent (Codex OAuth injects then rejects
-    # prompt_cache_retention ~20% of the time): transient, retry identical request.
-    if _is_server_injected_param_rejection(msg, c.provider_slug):
+    # prompt_cache_retention ~20% of the time), or Codex's nameless {"detail": "Bad Request"}:
+    # transient, retry identical request.
+    if _is_server_injected_param_rejection(msg, c.provider_slug) or _is_codex_bare_bad_request(c):
         return _V_SERVER_ERROR
     if any(p in msg for p in _MALFORMED_TOOL_ARGS_PATTERNS):
         return _V_MALFORMED_TOOL_ARGS
@@ -1433,6 +1434,21 @@ def _is_server_injected_param_rejection(error_msg: str, provider: str) -> bool:
 
 _CODEX_MASKED_REPLAY_MESSAGE = "request blocked."
 _CODEX_UNSUPPORTED_CONTENT_DETAIL = "unsupported content type"
+
+
+def _is_codex_bare_bad_request(c: _Ctx) -> bool:
+    """HTTP 400 whose whole body is ``{"detail": "Bad Request"}`` from ``openai-codex``.
+
+    The request-side rejections this gateway is known to send carry a reason (a bad replay blob is
+    ``invalid_encrypted_content``; entitlement and unsupported-content 400s name themselves). The
+    nameless envelope arrived mid-session, seconds after the same prefix succeeded, and both
+    observed requests were accepted when replayed without their (unrecoverable) reasoning blobs:
+    treat it as a gateway fault and retry the identical request. A persistent one still spends the
+    normal retry budget and then reaches the fallback chain.
+    """
+    if c.provider_slug != "openai-codex" or c.status_code != 400 or not isinstance(c.body, dict):
+        return False
+    return set(c.body) == {"detail"} and str(c.body["detail"]).strip().lower() == "bad request"
 
 
 def _is_codex_masked_replay_rejection(c: _Ctx) -> bool:
