@@ -149,13 +149,33 @@ def test_findings_are_deduplicated_by_key_and_first_match_api_is_unchanged():
     assert approval_detection.detect_dangerous_command("echo hello") == (False, None, None)
 
 
-def test_budget_exhaustion_after_an_earlier_match_keeps_the_scan_incomplete_finding(monkeypatch):
+def _tripping_iterator(trip):
+    """A detector that reports one finding, then runs out of scan budget or recursion depth."""
     def iterator(_command, only=None):
+        if only is not None:
+            return
         yield RECURSIVE
-        raise ParserBudgetExceeded
+        raise trip
+    return iterator
+
+
+TRIPS = pytest.mark.parametrize("trip", [ParserBudgetExceeded, RecursionError], ids=["budget", "recursion"])
+
+
+@TRIPS
+def test_an_unfinished_scan_after_an_earlier_match_keeps_the_scan_incomplete_finding(monkeypatch, trip):
+    monkeypatch.setattr(approval_detection, "_iter_dangerous_descriptions", _tripping_iterator(trip))
+    assert _keys("rm -rf guard-fixture") == [RECURSIVE, _SCAN_INCOMPLETE_DESCRIPTION]
+
+
+def test_a_recursion_trip_before_any_finding_keeps_the_parser_limit_key(monkeypatch):
+    def iterator(_command, only=None):
+        raise RecursionError
+        yield  # pragma: no cover - makes this a generator
 
     monkeypatch.setattr(approval_detection, "_iter_dangerous_descriptions", iterator)
-    assert _keys("rm -rf guard-fixture") == [RECURSIVE, _SCAN_INCOMPLETE_DESCRIPTION]
+    assert _keys("echo ok") == [approval_detection._PARSER_LIMIT_DESCRIPTION]
+    assert approval_detection.detect_dangerous_command("echo ok")[1] == approval_detection._PARSER_LIMIT_DESCRIPTION
 
 
 # --- Unattended deny (cron / -q): the original complaint ---------------------------------------------------------
@@ -236,15 +256,10 @@ def test_legacy_alias_grant_covers_its_key_only(unattended):
     assert _blocked_keys(check_all_command_guards(f"python3 -c 'pass'; {TAIL}", "local")) == {KILL}
 
 
-def test_forced_budget_exhaustion_after_a_granted_match_is_not_preapproved(unattended, monkeypatch):
-    def iterator(_command, only=None):
-        if only is not None:
-            return
-        yield RECURSIVE
-        raise ParserBudgetExceeded
-
-    unattended(RECURSIVE, _SCAN_INCOMPLETE_DESCRIPTION)
-    monkeypatch.setattr(approval_detection, "_iter_dangerous_descriptions", iterator)
+@TRIPS
+def test_an_unfinished_scan_after_a_granted_match_is_not_preapproved(unattended, monkeypatch, trip):
+    unattended(RECURSIVE, _SCAN_INCOMPLETE_DESCRIPTION, approval_detection._PARSER_LIMIT_DESCRIPTION)
+    monkeypatch.setattr(approval_detection, "_iter_dangerous_descriptions", _tripping_iterator(trip))
     assert _blocked_keys(check_all_command_guards("rm -rf guard-fixture", "local")) == {_SCAN_INCOMPLETE_DESCRIPTION}
 
 
@@ -269,15 +284,10 @@ def test_session_grant_for_the_first_key_still_asks_for_the_rest(manual_cli, gua
     assert sorted(entry["description"] for entry in result["pre_approved"]) == sorted([RESTART, KILL])
 
 
-def test_budget_exhaustion_after_a_session_granted_match_asks_once(manual_cli, monkeypatch):
-    def iterator(_command, only=None):
-        if only is not None:
-            return
-        yield RECURSIVE
-        raise ParserBudgetExceeded
-
+@TRIPS
+def test_an_unfinished_scan_after_a_session_granted_match_asks_once(manual_cli, monkeypatch, trip):
     approval.approve_session(SESSION, RECURSIVE)
-    monkeypatch.setattr(approval_detection, "_iter_dangerous_descriptions", iterator)
+    monkeypatch.setattr(approval_detection, "_iter_dangerous_descriptions", _tripping_iterator(trip))
     callback = MagicMock(return_value="session")
     assert check_all_command_guards("rm -rf guard-fixture", "local", approval_callback=callback)["approved"] is True
     callback.assert_called_once()
