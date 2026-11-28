@@ -41,12 +41,12 @@ def breaker_session(monkeypatch):
     monkeypatch.setattr(approval_smart, "_smart_approve", lambda _c, _d: "deny")
     monkeypatch.setattr(A, "_get_denial_breaker_threshold", lambda: 3)
     monkeypatch.setattr(
-        A, "detect_dangerous_command",
-        lambda command: (True, "breaker-test-danger", f"risk:{command}"),
+        A, "detect_dangerous_findings",
+        lambda command: [("breaker-test-danger", f"risk:{command}")],
     )
     monkeypatch.setattr(
-        approval_detection, "detect_dangerous_command",
-        lambda command: (True, "breaker-test-danger", f"risk:{command}"),
+        approval_detection, "detect_dangerous_findings",
+        lambda command: [("breaker-test-danger", f"risk:{command}")],
     )
 
     session_key = "breaker-test-session"
@@ -175,12 +175,12 @@ def test_headless_smart_deny_increments_and_trips(monkeypatch):
     monkeypatch.setattr(A, "_get_denial_breaker_threshold", lambda: 3)
     monkeypatch.setattr(A, "_is_interactive_cli", lambda: True)
     monkeypatch.setattr(
-        A, "detect_dangerous_command",
-        lambda command: (True, "headless-breaker-danger", f"risk:{command}"),
+        A, "detect_dangerous_findings",
+        lambda command: [("headless-breaker-danger", f"risk:{command}")],
     )
     monkeypatch.setattr(
-        approval_detection, "detect_dangerous_command",
-        lambda command: (True, "headless-breaker-danger", f"risk:{command}"),
+        approval_detection, "detect_dangerous_findings",
+        lambda command: [("headless-breaker-danger", f"risk:{command}")],
     )
     # CLI-interactive path: the owner denies via the prompt callback.
     monkeypatch.setattr(A, "prompt_dangerous_approval",

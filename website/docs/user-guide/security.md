@@ -277,7 +277,7 @@ In the interactive CLI, dangerous commands show an inline approval prompt:
 The four options:
 
 - **once** — allow this single execution
-- **session** — allow this pattern for the rest of the session
+- **session** — allow the flagged patterns for the rest of the session
 - **always** — add to permanent allowlist (saved to `config.yaml`)
 - **deny** (default) — block the command
 
@@ -350,7 +350,14 @@ dangerous-pattern rule key such as `script execution via heredoc` (the key shown
 in the approval prompt). Rule keys are honored on every surface, including
 unattended ones: a cron job, `hermes chat -q` run or webhook session under
 `cron_mode`/`single_query_mode`/`unattended_mode: deny` still runs a command whose
-detected rule key is in `command_allowlist`.
+detected rule keys are all in `command_allowlist`.
+
+A rule-key grant covers that key only. A command with several dangerous findings
+needs a grant (or an answer) for every one of them, including two rules that
+match the same operation: with only `stop/restart system service` granted,
+`systemctl --user restart app.service; pkill -9 worker` is still flagged for
+`force kill processes`, in whichever order the two commands appear. Repeated
+instances of one key need only that one grant.
 
 The setting must be a list of strings. Legacy installs that stored a list as a
 quoted YAML/JSON string recover that list at load time and log a warning to
