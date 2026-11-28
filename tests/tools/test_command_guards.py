@@ -100,7 +100,9 @@ class TestCliPrompt:
         session_key = "guard-preapproved"
         token = set_current_session_key(session_key)
         try:
-            for key, _ in detect_dangerous_findings("rm -rf /tmp/x"):
+            findings = detect_dangerous_findings("rm -rf /tmp/x")
+            assert {key for key, _ in findings} == {"delete in root path", "recursive delete"}
+            for key, _ in findings:
                 approve_session(session_key, key)
             cb = MagicMock()
             assert check_all_command_guards("rm -rf /tmp/x", "local", approval_callback=cb)["approved"]

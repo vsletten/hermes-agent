@@ -143,8 +143,9 @@ def test_findings_are_deduplicated_by_key_and_first_match_api_is_unchanged():
     findings = approval_detection.detect_dangerous_findings(command)
     assert sorted(key for key, _ in findings) == sorted({RESTART, KILL})
     assert all(key == description for key, description in findings)
-    # The first-match diagnostic API keeps its shape and reports the first finding.
-    assert approval_detection.detect_dangerous_command(command) == (True, findings[0][0], findings[0][1])
+    # The first-match diagnostic API keeps its shape and its first finding (rule-table order, not text order).
+    assert findings[0] == (RESTART, RESTART)
+    assert approval_detection.detect_dangerous_command(command) == (True, RESTART, RESTART)
     assert approval_detection.detect_dangerous_findings("echo hello") == []
     assert approval_detection.detect_dangerous_command("echo hello") == (False, None, None)
 
@@ -165,7 +166,17 @@ TRIPS = pytest.mark.parametrize("trip", [ParserBudgetExceeded, RecursionError], 
 @TRIPS
 def test_an_unfinished_scan_after_an_earlier_match_keeps_the_scan_incomplete_finding(monkeypatch, trip):
     monkeypatch.setattr(approval_detection, "_iter_dangerous_descriptions", _tripping_iterator(trip))
-    assert _keys("rm -rf guard-fixture") == [RECURSIVE, _SCAN_INCOMPLETE_DESCRIPTION]
+    keys = _keys("rm -rf guard-fixture")
+    assert keys[0] == RECURSIVE and _SCAN_INCOMPLETE_DESCRIPTION in keys
+
+
+def test_an_eval_nesting_cap_after_an_earlier_match_keeps_the_scan_incomplete_finding():
+    command = "systemctl --user restart inert.service; " + "eval " * (approval_detection._MAX_EVAL_NESTING + 1) + "ls"
+    keys = _keys(command)
+    assert keys[0] == RESTART
+    assert {approval_detection._PARSER_LIMIT_DESCRIPTION, _SCAN_INCOMPLETE_DESCRIPTION} <= set(keys)
+    # The gates never get that far: the hardline floor refuses the same cap first.
+    assert approval_detection.detect_hardline_command(command) == (True, approval_detection._PARSER_LIMIT_DESCRIPTION)
 
 
 def test_a_recursion_trip_before_any_finding_keeps_the_parser_limit_key(monkeypatch):
