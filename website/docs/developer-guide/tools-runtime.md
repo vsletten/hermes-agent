@@ -201,7 +201,7 @@ The terminal tool integrates a dangerous-command approval system defined in `too
    - **Gateway mode** — an async approval callback sends the request to the messaging platform
    - **Smart approval** — optionally, an auxiliary LLM can auto-approve low-risk commands that match patterns (e.g., `rm -rf node_modules/` is safe but matches "recursive delete")
 
-4. **Session state** — approvals are tracked per-session, one per detected pattern key. Once you approve "recursive delete" for a session, a later `rm -rf` does not re-prompt when every finding in that command is already approved; a command that also matches another key (`rm -rf /tmp/x` adds "delete in root path", `rm -rf x; pkill -9 y` adds "force kill processes") still asks for that one.
+4. **Session state** — approvals are tracked per-session, one per detected pattern key. Once you approve "recursive delete" for a session, a later `rm -rf` does not re-prompt when every finding in that command is already approved; a command that also matches another key (`rm -rf /srv/app/x` adds "delete in root path", `rm -rf x; pkill -9 y` adds "force kill processes") still asks for that one.
 
 5. **Permanent allowlist** — the "allow permanently" option writes the pattern to `config.yaml`'s `command_allowlist`, persisting across sessions.
 
