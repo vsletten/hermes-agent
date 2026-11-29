@@ -305,3 +305,18 @@ def test_an_unfinished_scan_after_a_session_granted_match_asks_once(manual_cli, 
     assert callback.call_args.kwargs.get("allow_session") is False
     assert callback.call_args.kwargs.get("allow_permanent") is False
     assert not approval.is_approved(SESSION, _SCAN_INCOMPLETE_DESCRIPTION)
+
+
+def test_a_grant_landing_between_the_check_and_the_gate_does_not_skip_the_other_findings(manual_cli, monkeypatch):
+    """Another command granting the first pending key mid-check must not approve the rest."""
+    original = approval._pending_findings
+
+    def grant_first_key_concurrently(findings, approved):
+        pending = original(findings, approved)
+        approval.approve_session(SESSION, RESTART)
+        return pending
+
+    monkeypatch.setattr(approval, "_pending_findings", grant_first_key_concurrently)
+    callback = MagicMock(return_value="deny")
+    assert check_dangerous_command(ORIGINAL, "local", approval_callback=callback)["approved"] is False
+    callback.assert_called_once()

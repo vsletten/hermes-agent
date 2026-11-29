@@ -1252,7 +1252,9 @@ def _run_approval_gate(
     if _yolo_active() or approval_context._get_approval_mode() == "off":
         return _approved()
     session_key = get_current_session_key()
-    if is_approved(session_key, pattern_key):
+    # Every key this gate stands for must be approved, not just the first: a grant for one finding
+    # landing after the caller's check must not wave through the others in the same command.
+    if all(is_approved(session_key, key) for key in dict.fromkeys([pattern_key, *(pattern_keys or ())])):
         return _approved()
 
     approval_callback, is_cli, is_gateway, is_ask = _presence(approval_callback)
