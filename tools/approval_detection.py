@@ -1921,10 +1921,34 @@ def detect_dangerous_command(command: str) -> tuple:
     return (True, description, description)
 
 
+def detect_dangerous_findings(command: str) -> list[tuple[str, str]]:
+    """``[(pattern_key, description)]`` of every distinct dangerous match, deduplicated by key in
+    detection order (rule-table and normalized-variant order, not the order of the commands in the
+    text); empty when clean. The approval gates require consent for each one, so a grant for one
+    finding never covers another operation in the same command. A scan that stops early (scan budget,
+    recursion depth, or the variant cap) keeps what it found and adds the scan-incomplete finding,
+    which is human-only and one-shot: an unread rest is never covered by grants for the part that
+    was read. A parser limit with nothing else found keeps its legacy key alone, as
+    :func:`detect_dangerous_command` reports it."""
+    descriptions: list[str] = []
+    try:
+        with _parser_budget.parser_budget(command):
+            descriptions.extend(_iter_dangerous_descriptions(command))  # keeps the items read before a raise
+    except _parser_budget.ParserBudgetExceeded:
+        descriptions.append(_SCAN_INCOMPLETE_DESCRIPTION)
+    except RecursionError:
+        descriptions.append(_PARSER_LIMIT_DESCRIPTION)
+    if (_PARSER_LIMIT_DESCRIPTION in descriptions and len(set(descriptions)) > 1) \
+            or (not descriptions and hardline_scan_incomplete(command)):
+        descriptions.append(_SCAN_INCOMPLETE_DESCRIPTION)
+    return [(description, description) for description in dict.fromkeys(descriptions)]
+
+
 def detect_content_rule_keys(command: str) -> list[str]:
     """Pattern keys of every content-level rule (``_CONTENT_RULE_DESCRIPTIONS``) the command matches,
-    wherever they fall in detection order. The approval gates require consent for these on top of
-    the first match, so an approved pipe-to-shell cannot wave through a credential upload."""
+    wherever they fall in detection order, from a scan with its own budget: the approval gates require
+    consent for these even when the full scan (:func:`detect_dangerous_findings`) ran out of budget
+    before reaching them, so an approved pipe-to-shell cannot wave through a credential upload."""
     try:
         with _parser_budget.parser_budget(command):
             return list(dict.fromkeys(_iter_dangerous_descriptions(command, only=_CONTENT_RULE_DESCRIPTIONS)))

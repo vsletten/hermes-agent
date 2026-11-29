@@ -7,7 +7,7 @@ import pytest
 
 import tools.approval as approval_module
 from tools import approval_context
-from tools.approval import approve_session, check_all_command_guards, detect_dangerous_command
+from tools.approval import approve_session, check_all_command_guards, detect_dangerous_findings
 from tools.approval_context import set_current_session_key, reset_current_session_key
 
 
@@ -100,7 +100,10 @@ class TestCliPrompt:
         session_key = "guard-preapproved"
         token = set_current_session_key(session_key)
         try:
-            approve_session(session_key, detect_dangerous_command("rm -rf /tmp/x")[1])
+            findings = detect_dangerous_findings("rm -rf /tmp/x")
+            assert {key for key, _ in findings} == {"delete in root path", "recursive delete"}
+            for key, _ in findings:
+                approve_session(session_key, key)
             cb = MagicMock()
             assert check_all_command_guards("rm -rf /tmp/x", "local", approval_callback=cb)["approved"]
         finally:

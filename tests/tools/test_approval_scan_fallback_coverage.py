@@ -105,8 +105,8 @@ def test_smart_approval_never_decides_a_scan_incomplete_finding(gate, monkeypatc
     gate("smart")
     guardian = MagicMock(return_value="approve")
     monkeypatch.setattr(approval_smart, "_smart_approve", guardian)
-    monkeypatch.setattr(approval, "detect_dangerous_command", lambda command: (
-        True, _SCAN_INCOMPLETE_DESCRIPTION, _SCAN_INCOMPLETE_DESCRIPTION))
+    monkeypatch.setattr(approval, "detect_dangerous_findings", lambda command: [
+        (_SCAN_INCOMPLETE_DESCRIPTION, _SCAN_INCOMPLETE_DESCRIPTION)])
     callback = MagicMock(return_value="deny")
     assert hardline_scan_incomplete("echo ok") is False
     result = check_all_command_guards("echo ok", "local", approval_callback=callback)
